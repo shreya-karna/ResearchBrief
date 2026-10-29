@@ -1,0 +1,5 @@
+# Semantic search (downloads a ~90 MB model on first use)
+sentence-transformers>=3.0
+# OCR for scanned PDFs (also install the Tesseract program itself)
+pypdfium2>=4.30
+pytesseract>=0.3.10
