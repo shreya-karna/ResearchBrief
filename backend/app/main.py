@@ -1,7 +1,7 @@
 import uuid
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -55,6 +55,12 @@ def login(c: Creds):
     return {"token": auth.login(c.name, c.password)}
 
 
+@app.post("/api/auth/logout")
+def logout(authorization: str = Header(default="")):
+    auth.logout(authorization)
+    return {"ok": True}
+
+
 @app.post("/api/documents")
 async def upload(file: UploadFile = File(...), user: str = Depends(auth.current_user)):
     data = await file.read(MAX_BYTES + 1)
@@ -62,21 +68,28 @@ async def upload(file: UploadFile = File(...), user: str = Depends(auth.current_
         raise HTTPException(413, "File is larger than the 20 MB limit.")
     try:
         pages = extraction.extract(data, file.filename or "")
-    except extraction.UnsupportedType as e:
-        raise HTTPException(415, str(e))
-    except extraction.ExtractionError as e:
-        raise HTTPException(422, str(e))
-    doc = {"id": uuid.uuid4().hex, "owner": user, "filename": (file.filename or "document")[:200],
-           "pages": pages, "chunks": chunking.chunk_pages(pages), "summary": None}
-    store.save(doc)  # only extracted text is kept; the original upload is discarded
+    except extraction.UnsupportedType as error:
+        raise HTTPException(415, str(error))
+    except extraction.ExtractionError as error:
+        raise HTTPException(422, str(error))
+
+    doc = {
+        "id": uuid.uuid4().hex,
+        "owner": user,
+        "filename": (file.filename or "document")[:200],
+        "pages": pages,
+        "chunks": chunking.chunk_pages(pages),
+        "summary": None,
+    }
+    store.save(doc)
     if embeddings.available():
-        store.save_vectors(doc["id"], embeddings.embed([c["text"] for c in doc["chunks"]]))
+        store.save_vectors(doc["id"], embeddings.embed([chunk["text"] for chunk in doc["chunks"]]))
     return store.public(doc)
 
 
 @app.get("/api/documents")
 def list_documents(user: str = Depends(auth.current_user)):
-    return [store.public(d) for d in store.all_docs(user)]
+    return [store.public(document) for document in store.all_docs(user)]
 
 
 @app.delete("/api/documents/{doc_id}")
@@ -90,21 +103,24 @@ def delete_document(doc_id: str, user: str = Depends(auth.current_user)):
 
 @app.get("/api/documents/{doc_id}/pages/{page}")
 def get_page(doc_id: str, page: int, user: str = Depends(auth.current_user)):
-    p = next((p for p in _doc(doc_id, user)["pages"] if p["page"] == page), None)
-    if not p:
+    page_data = next(
+        (item for item in _doc(doc_id, user)["pages"] if item["page"] == page),
+        None,
+    )
+    if not page_data:
         raise HTTPException(404, "Page not found.")
-    return p
+    return page_data
 
 
 @app.get("/api/documents/{doc_id}/summary")
 def summary(doc_id: str, user: str = Depends(auth.current_user)):
-    doc = _doc(doc_id, user)
-    if not doc.get("summary"):
-        doc["summary"] = answering.summarize(doc)
-        store.save(doc)
-    return doc["summary"]
+    document = _doc(doc_id, user)
+    if not document.get("summary"):
+        document["summary"] = answering.summarize(document)
+        store.save(document)
+    return document["summary"]
 
 
 @app.post("/api/documents/{doc_id}/questions")
-def ask(doc_id: str, q: Question, user: str = Depends(auth.current_user)):
-    return answering.answer(_doc(doc_id, user), q.question, store.load_vectors(doc_id))
+def ask(doc_id: str, question: Question, user: str = Depends(auth.current_user)):
+    return answering.answer(_doc(doc_id, user), question.question, store.load_vectors(doc_id))
