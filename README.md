@@ -33,7 +33,7 @@ Build the frontend once: `cd frontend && npm install && npm run build`, then ope
 | OCR for scanned PDFs | install Tesseract + `pip install pypdfium2 pytesseract` (auto-detected, per page) |
 
 ## Notes and remaining limits
-- Accounts: scrypt-hashed passwords in SQLite, hashed bearer-token digests, seven-day session expiry, and logout. Every document is owner-checked. There is no password reset, email verification, or login rate limiting yet; put it behind HTTPS before real use.
+- Accounts: scrypt-hashed passwords in SQLite, hashed bearer-token digests, seven-day session expiry, and logout. Every document is owner-checked. There is no password reset or email verification yet. Login and registration are throttled per IP in this single-process demo; use a shared rate limiter and HTTPS for a multi-instance production deployment.
 - Documents are stored as JSON files (+ `.npy` vectors) under `backend/data/`, not in a database. This folder is local runtime data and is ignored by Git.
 - DOCX/TXT have no real pages: text is split into ~3000-character "pages" for citation.
 - Whole-report summaries use one AI call per ~12k-character section (max 10, evenly sampled beyond that).
