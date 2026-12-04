@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from app import answering, chunking, embeddings, retrieval
+from app import answering, auth, chunking, embeddings, retrieval
 from app.main import app
 
 PAGES = [{"page": 1, "text": "Unemployment rose to 12 percent in 2023. Youth were hit hardest."},
@@ -84,3 +84,16 @@ def test_pdf_end_to_end(client):
     assert r["evidence"][0]["page"] == 1 and r["evidence"][0]["verified"]
     assert client.get(f"/api/documents/{doc['id']}/summary").json()["mode"] == "extractive"
     assert client.delete(f"/api/documents/{doc['id']}").status_code == 200
+
+
+
+def test_logout_revokes_session(client):
+    response = client.post("/api/auth/logout")
+    assert response.status_code == 200
+    assert client.get("/api/documents").status_code == 401
+
+
+def test_expired_session_is_rejected(client):
+    with auth._db() as connection:
+        connection.execute("update sessions set expires_at=0")
+    assert client.get("/api/documents").status_code == 401
