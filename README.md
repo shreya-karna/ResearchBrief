@@ -19,7 +19,7 @@ pip install -r requirements.txt
 export ANTHROPIC_API_KEY=...   # optional
 uvicorn app.main:app --reload
 ```
-Build the frontend once: `cd frontend && npm install && npm run build`, then open http://127.0.0.1:8000. For live frontend dev run `npm run dev` (proxies /api to :8000). Tests: `pip install -r requirements-dev.txt && pytest`.
+Build the frontend once: `cd frontend && npm install && npm run build`, then open http://127.0.0.1:8000. For live frontend dev run `npm run dev` (proxies /api to :8000). Tests: `pip install -r requirements-dev.txt && pytest -q`.
 
 ## API
 `POST /api/documents` · `GET /api/documents` · `DELETE /api/documents/{id}` · `GET /api/documents/{id}/summary` · `POST /api/documents/{id}/questions` · `GET /api/documents/{id}/pages/{n}`
@@ -33,8 +33,8 @@ Build the frontend once: `cd frontend && npm install && npm run build`, then ope
 | OCR for scanned PDFs | install Tesseract + `pip install pypdfium2 pytesseract` (auto-detected, per page) |
 
 ## Notes and remaining limits
-- Accounts: scrypt-hashed passwords in SQLite, bearer-token sessions, every document is owner-checked. No password reset, email verification or rate limiting yet; put it behind HTTPS before real use.
-- Documents are stored as JSON files (+ `.npy` vectors) under `backend/data/`, not in a database.
+- Accounts: scrypt-hashed passwords in SQLite, hashed bearer-token digests, seven-day session expiry, and logout. Every document is owner-checked. There is no password reset, email verification, or login rate limiting yet; put it behind HTTPS before real use.
+- Documents are stored as JSON files (+ `.npy` vectors) under `backend/data/`, not in a database. This folder is local runtime data and is ignored by Git.
 - DOCX/TXT have no real pages: text is split into ~3000-character "pages" for citation.
 - Whole-report summaries use one AI call per ~12k-character section (max 10, evenly sampled beyond that).
 - OCR'd quotes are checked loosely (85% word match) since OCR makes small errors.
