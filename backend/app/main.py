@@ -1,8 +1,9 @@
+import time
 import uuid
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -11,6 +12,40 @@ from . import answering, auth, chunking, embeddings, extraction, llm, store
 MAX_BYTES = 20 * 1024 * 1024
 DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 app = FastAPI(title="ResearchBrief")
+
+_AUTH_PATHS = {"/api/auth/register", "/api/auth/login"}
+_AUTH_WINDOW_SECONDS = 15 * 60
+_AUTH_MAX_REQUESTS = 10
+_auth_attempts: dict[tuple[str, str], list[float]] = {}
+
+
+@app.middleware("http")
+async def limit_auth_requests(request: Request, call_next):
+    if request.method == "POST" and request.url.path in _AUTH_PATHS:
+        now = time.monotonic()
+        address = request.client.host if request.client else "unknown"
+        key = (address, request.url.path)
+        recent = [
+            attempt for attempt in _auth_attempts.get(key, [])
+            if now - attempt < _AUTH_WINDOW_SECONDS
+        ]
+        if len(recent) >= _AUTH_MAX_REQUESTS:
+            retry_after = max(1, int(_AUTH_WINDOW_SECONDS - (now - recent[0])))
+            _auth_attempts[key] = recent
+            return JSONResponse(
+                status_code=429,
+                content={"detail": "Too many authentication attempts. Try again later."},
+                headers={"Retry-After": str(retry_after)},
+            )
+        recent.append(now)
+        _auth_attempts[key] = recent
+
+        if len(_auth_attempts) > 10000:
+            _auth_attempts.clear()
+
+    return await call_next(request)
+
+
 if (DIST / "assets").exists():
     app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
 
